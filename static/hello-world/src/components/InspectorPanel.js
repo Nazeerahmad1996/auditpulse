@@ -470,7 +470,11 @@ export function InspectorPanel({
           </div>
           <div className="meta-row">
             <span className="meta-key">Link source</span>
-            <span className="meta-val mono">
+            <span
+              className={`meta-val mono ${
+                selectedChain.linkSource === 'teamwork-graph' ? 'meta-val-twg' : ''
+              }`}
+            >
               {selectedChain.linkSource === 'teamwork-graph' ? 'Teamwork Graph' : 'Jira link'}
             </span>
           </div>

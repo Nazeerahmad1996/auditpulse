@@ -380,6 +380,27 @@ function App() {
         <div className="topbar-actions">
           {graph?.seeded && (
             <>
+              <div
+                className="compliance-meter"
+                title={`${summary.verifiedCount} of ${summary.totalChains ?? summary.totalControls} chains verified`}
+              >
+                <span className="compliance-meter-track" aria-hidden="true">
+                  <span
+                    className={`compliance-meter-fill ${
+                      summary.driftCount > 0 ? 'is-drift' : 'is-verified'
+                    }`}
+                    style={{ width: `${summary.complianceRate ?? 0}%` }}
+                  />
+                </span>
+                <span
+                  className={`compliance-meter-val mono ${
+                    summary.driftCount > 0 ? 'is-drift' : 'is-verified'
+                  }`}
+                >
+                  {summary.complianceRate ?? 0}%
+                </span>
+              </div>
+
               <div className="segmented" role="group" aria-label="Filter chains">
                 {[
                   { key: 'all', label: 'All', count: summary.totalChains ?? summary.totalControls },
@@ -501,12 +522,28 @@ function App() {
       ) : !graph?.seeded ? (
         <div className="empty-state">
           <div className="empty-card">
-            <BrandLogo size={30} />
-            <h1 className="empty-title">No compliance chains yet</h1>
+            <div className="empty-card-head">
+              <span className="empty-logo-wrap">
+                <BrandLogo size={26} />
+              </span>
+              <span className="empty-framework-tag mono">CMMC 2.0 · LEVEL 2</span>
+            </div>
+
+            <h1 className="empty-title">Map live compliance across Jira and Confluence</h1>
             <p className="empty-desc">
               Load three CMMC 2.0 controls linked to four Confluence policies and five Jira work
               items, including one missing approval.
             </p>
+
+            <div className="empty-flow-strip mono" aria-hidden="true">
+              <span>01 Control</span>
+              <span className="empty-flow-arrow">→</span>
+              <span>02 Policy</span>
+              <span className="empty-flow-arrow">→</span>
+              <span>03 Work Item</span>
+              <span className="empty-flow-arrow">→</span>
+              <span className="empty-flow-accent">04 Gate</span>
+            </div>
 
             {(projects.length > 1 || spaces.length > 1) && (
               <div className="selector-grid">
