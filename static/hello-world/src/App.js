@@ -23,7 +23,27 @@ function App() {
   const [auditPacket, setAuditPacket] = useState(null);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('auditpulse:theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const contextMenuRef = useRef(null);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('auditpulse:theme', next);
+      } catch {
+        // Ignore storage restrictions inside sandboxed iframes
+      }
+      return next;
+    });
+  }, []);
 
   const closeContextMenu = useCallback(() => {
     setContextMenuOpen(false);
@@ -265,7 +285,7 @@ function App() {
       : 'No accessible Confluence spaces were found. Create or grant access to a Confluence space, then reload.';
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <header className="topbar">
         <div className="brand-group">
           <span className="brand-mark-box">
@@ -491,6 +511,36 @@ function App() {
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon-only"
+            onClick={handleToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {theme === 'dark' ? (
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.5" />
+                <path
+                  d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.05 1.05M11.55 11.55l1.05 1.05M12.6 3.4l-1.05 1.05M4.45 11.55L3.4 12.6"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </button>
         </div>
       </header>
 
