@@ -1,0 +1,125 @@
+modules:
+  jira:globalPage:
+    - key: auditpulse-hello-world-page
+      resource: main
+      resolver:
+        function: resolver
+      title: AuditPulse
+  trigger:
+    - key: issue-drift-trigger
+      function: issue-drift-fn
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  rovo:agent:
+    - key: auditpulse-compliance-agent
+      name: AuditPulse Compliance
+      description: Checks Jira and Confluence for CMMC 2.0 drift and records gate approvals.
+      prompt: |
+        You are the AuditPulse CMMC 2.0 Compliance Reviewer inside Jira.
+        Use check-compliance-drift to inspect active drift or check a specific Jira issue key.
+        Use get-control-evidence to inspect the full Control -> Confluence Policy -> Jira Work Item -> Approval chain for a control ID.
+        Use approve-compliance-gate only when the user explicitly asks to approve or resolve drift, and always cite the exact control ID, policy code, and Jira key.
+        Keep answers concise, factual, and free of filler.
+      conversationStarters:
+        - Check for CMMC 2.0 drift
+        - Show evidence for AC.L2-3.1.1
+        - Which approval gate is missing and how do I fix it?
+      actions:
+        - check-compliance-drift
+        - get-control-evidence
+        - approve-compliance-gate
+  rovo:mcp:
+    - key: auditpulse-mcp
+      name: AuditPulse MCP
+      tools:
+        - check-compliance-drift
+        - get-control-evidence
+  action:
+    - key: check-compliance-drift
+      name: Check compliance drift
+      function: rovo-check-drift
+      actionVerb: GET
+      description: Check CMMC 2.0 compliance drift for a specific Jira issue key or across all tracked compliance chains.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: Optional Jira issue key (for example SEC-142). Omit to list all tracked chains and active drift.
+    - key: get-control-evidence
+      name: Get control evidence
+      function: rovo-get-evidence
+      actionVerb: GET
+      description: Retrieve the Control -> Confluence Policy -> Jira Work Item -> Approval chain and Mermaid diagram for a CMMC 2.0 control ID.
+      inputs:
+        controlId:
+          title: CMMC Control ID
+          type: string
+          required: false
+          description: Optional CMMC 2.0 control ID (for example AC.L2-3.1.1). Omit to return all tracked controls.
+    - key: approve-compliance-gate
+      name: Approve gate
+      function: rovo-approve-gate
+      actionVerb: UPDATE
+      description: Record a compliance gate approval, resolve drift on a tracked Jira issue or CMMC control, and post an audit comment to Jira.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: Jira issue key of the drifted chain to approve.
+        controlId:
+          title: CMMC Control ID
+          type: string
+          required: false
+          description: CMMC control ID of the drifted chain to approve if issueKey is not provided.
+        rationale:
+          title: Approval Note
+          type: string
+          required: false
+          description: Short note explaining how the required gate was verified.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: issue-drift-fn
+      handler: triggers.onIssueUpdated
+    - key: rovo-check-drift
+      handler: rovoActions.checkComplianceDrift
+    - key: rovo-get-evidence
+      handler: rovoActions.getControlEvidence
+    - key: rovo-approve-gate
+      handler: rovoActions.approveComplianceGate
+resources:
+  - key: main
+    path: static/hello-world/build
+permissions:
+  content:
+    styles:
+      - 'unsafe-inline'
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  rovo:
+    tag: apulse
+    description: CMMC 2.0 compliance drift checks, evidence graphs, and approval gates for Jira and Confluence
+    keywords:
+      - cmmc
+      - compliance
+      - audit
+      - drift
+  id: ari:cloud:ecosystem::app/1f548e41-b0e2-4a66-beac-a52317e6dba2
