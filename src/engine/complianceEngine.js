@@ -20,7 +20,30 @@ import { enrichChainsWithTeamworkGraph } from '../services/teamworkGraphClient';
 
 const STATE_KEY = 'auditpulse:state:v1';
 const CHAIN_PROPERTY_KEY = 'auditpulse_chain';
-const SUBSTANTIVE_FIELDS = new Set(['status', 'description', 'summary', 'assignee', 'labels']);
+const SUBSTANTIVE_FIELDS = new Set(['status', 'description', 'summary', 'labels']);
+const POST_SEED_GRACE_MS = 5000;
+
+function getChainStateTimestamp(chain) {
+  const raw = chain?.stateUpdatedAt || chain?.evidence?.verifiedAt || 0;
+  const ms = raw ? Date.parse(raw) : 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+async function clearAllAuditPulseIssueProperties(existingChains = []) {
+  const keys = new Set(
+    (existingChains || []).map((c) => c?.workItem?.key).filter(Boolean)
+  );
+  const discovered = await searchAuditPulseIssueProperties(CHAIN_PROPERTY_KEY, {
+    allowAppFallback: true
+  }).catch(() => []);
+  for (const item of discovered || []) {
+    if (item?.key) keys.add(item.key);
+  }
+  if (keys.size === 0) return;
+  await Promise.allSettled(
+    Array.from(keys).map((key) => deleteJiraIssueProperty(key, CHAIN_PROPERTY_KEY))
+  );
+}
 
 function buildIssuePropertyPayload(chain, stateMeta) {
   return {
@@ -123,7 +146,38 @@ async function loadPersistedState({ allowAppFallback = false } = {}) {
       if (synced) {
         await kvs.set(STATE_KEY, { ...kvsState, issuePropsSynced: true }).catch(() => {});
       }
+      return kvsState;
     }
+
+    // Reconcile per-issue Jira properties so cross-context Rovo/MCP approvals and concurrent triggers stay in sync
+    const propState = await loadStateFromJiraProperties({ allowAppFallback }).catch(() => null);
+    if (
+      propState &&
+      Array.isArray(propState.chains) &&
+      propState.chains.length > 0 &&
+      (!propState.seededAt || !kvsState.seededAt || propState.seededAt === kvsState.seededAt)
+    ) {
+      const propById = new Map(propState.chains.map((c) => [c.chainId, c]));
+      let mergedAny = false;
+      const mergedChains = kvsState.chains.map((kvsChain) => {
+        const propChain = propById.get(kvsChain.chainId);
+        if (!propChain) return kvsChain;
+        const propTs = getChainStateTimestamp(propChain);
+        const kvsTs = getChainStateTimestamp(kvsChain);
+        if (propTs > kvsTs || (propChain.stateUpdatedAt && !kvsChain.stateUpdatedAt)) {
+          mergedAny = true;
+          return propChain;
+        }
+        return kvsChain;
+      });
+
+      if (mergedAny) {
+        const mergedState = { ...kvsState, chains: mergedChains };
+        await kvs.set(STATE_KEY, mergedState).catch(() => {});
+        return mergedState;
+      }
+    }
+
     return kvsState;
   }
   return loadStateFromJiraProperties({ allowAppFallback });
@@ -317,6 +371,9 @@ export async function seedDemoScenario({ projectKey, spaceId, force = false } = 
   if (existing && Array.isArray(existing.chains) && existing.chains.length > 0 && !force) {
     return getGraphState(context);
   }
+  if (force) {
+    await clearAllAuditPulseIssueProperties(existing?.chains || []);
+  }
 
   const [user, siteInfo, projects, spaces] = await Promise.all([
     getCurrentUser(),
@@ -480,12 +537,16 @@ export async function seedDemoScenario({ projectKey, spaceId, force = false } = 
   };
 }
 
-export async function resolveDrift({ chainId, rationale } = {}, context = {}) {
+export async function resolveDrift(
+  { chainId, rationale } = {},
+  context = {},
+  { allowAppFallback = false } = {}
+) {
   if (!chainId) {
     throw new Error('chainId is required to resolve drift.');
   }
 
-  const initialState = await loadPersistedState();
+  const initialState = await loadPersistedState({ allowAppFallback });
   if (!initialState || !Array.isArray(initialState.chains)) {
     throw new Error('No compliance data loaded yet.');
   }
@@ -521,10 +582,7 @@ export async function resolveDrift({ chainId, rationale } = {}, context = {}) {
   });
 
   const freshKvsState = await kvs.get(STATE_KEY);
-  const freshState =
-    freshKvsState && Array.isArray(freshKvsState.chains) && freshKvsState.chains.length > 0
-      ? freshKvsState
-      : await loadStateFromJiraProperties();
+  const freshState = await loadPersistedState({ allowAppFallback });
   if (!freshState || !Array.isArray(freshState.chains)) {
     throw new Error('No compliance data loaded yet.');
   }
@@ -539,6 +597,7 @@ export async function resolveDrift({ chainId, rationale } = {}, context = {}) {
     ...freshChain,
     status: 'verified',
     driftReason: null,
+    stateUpdatedAt: nowIso,
     evidence: {
       ...freshChain.evidence,
       approver: user.displayName,
@@ -557,12 +616,21 @@ export async function resolveDrift({ chainId, rationale } = {}, context = {}) {
     chains: nextChains
   };
 
-  await syncChainToJiraProperty(updatedChain, nextState).catch(() => {});
-  if (freshKvsState && Array.isArray(freshKvsState.chains)) {
-    await kvs.set(STATE_KEY, nextState);
+  let propSynced = await syncChainToJiraProperty(updatedChain, nextState).catch(() => false);
+  if (!propSynced && allowAppFallback) {
+    propSynced = await syncChainToJiraProperty(updatedChain, nextState, { useApp: true }).catch(
+      () => false
+    );
   }
+  const hasKvs = Boolean(freshKvsState && Array.isArray(freshKvsState.chains));
+  if (hasKvs) {
+    await kvs.set(STATE_KEY, nextState);
+  } else if (!propSynced) {
+    throw new Error('Failed to persist compliance approval to Jira issue properties.');
+  }
+
   return {
-    graph: await getGraphState(context, user),
+    graph: await getGraphState(context, user, { allowAppFallback }),
     resolvedChain: updatedChain,
     jiraCommentWarning: commentResult.ok ? null : commentResult.error
   };
@@ -574,10 +642,7 @@ export async function simulateDrift({ chainId, reason } = {}, context = {}) {
   }
 
   const kvsState = await kvs.get(STATE_KEY);
-  const state =
-    kvsState && Array.isArray(kvsState.chains) && kvsState.chains.length > 0
-      ? kvsState
-      : await loadStateFromJiraProperties();
+  const state = await loadPersistedState();
   if (!state || !Array.isArray(state.chains)) {
     throw new Error('No compliance data loaded yet.');
   }
@@ -587,6 +652,7 @@ export async function simulateDrift({ chainId, reason } = {}, context = {}) {
     throw new Error(`Compliance chain "${chainId}" not found.`);
   }
 
+  const nowIso = new Date().toISOString();
   const chain = state.chains[index];
   const driftReason =
     (reason && String(reason).trim()) ||
@@ -596,6 +662,7 @@ export async function simulateDrift({ chainId, reason } = {}, context = {}) {
     ...chain,
     status: 'drift',
     driftReason,
+    stateUpdatedAt: nowIso,
     evidence: {
       ...chain.evidence,
       approver: null,
@@ -647,6 +714,11 @@ export async function handleIssueUpdatedTrigger(event) {
     return { handled: false, reason: 'no-state' };
   }
 
+  const seededMs = state.seededAt ? Date.parse(state.seededAt) : NaN;
+  if (Number.isFinite(seededMs) && Date.now() - seededMs < POST_SEED_GRACE_MS) {
+    return { handled: false, reason: 'post-seed-grace-window' };
+  }
+
   const index = state.chains.findIndex((c) => c.workItem?.key === issueKey);
   if (index === -1) {
     return { handled: false, reason: 'untracked-issue' };
@@ -657,6 +729,7 @@ export async function handleIssueUpdatedTrigger(event) {
     return { handled: false, reason: 'already-in-drift' };
   }
 
+  const nowIso = new Date().toISOString();
   const uniqueFields = Array.from(new Set(changedFields)).join(', ');
   const driftReason = `${issueKey} changed (${uniqueFields}) without a new ${chain.evidence.gate} for ${chain.policy.code} / ${chain.control.id}.`;
 
@@ -665,11 +738,12 @@ export async function handleIssueUpdatedTrigger(event) {
     ...chain,
     status: 'drift',
     driftReason,
+    stateUpdatedAt: nowIso,
     workItem: {
       ...chain.workItem,
       summary: event?.issue?.fields?.summary || chain.workItem.summary,
       status: event?.issue?.fields?.status?.name || chain.workItem.status,
-      updated: new Date().toISOString()
+      updated: nowIso
     },
     evidence: {
       ...chain.evidence,
@@ -884,7 +958,11 @@ export async function resolveDriftByTarget({ issueKey, controlId, rationale } = 
     };
   }
 
-  const res = await resolveDrift({ chainId: target.chainId, rationale }, context);
+  const res = await resolveDrift(
+    { chainId: target.chainId, rationale },
+    context,
+    { allowAppFallback: true }
+  );
   return {
     ok: true,
     resolved: buildChainSummaryRecord(res.resolvedChain),
@@ -895,15 +973,7 @@ export async function resolveDriftByTarget({ issueKey, controlId, rationale } = 
 
 export async function resetDemoState() {
   const existing = await kvs.get(STATE_KEY);
-  if (existing && Array.isArray(existing.chains)) {
-    await Promise.allSettled(
-      existing.chains.map((chain) =>
-        chain?.workItem?.key
-          ? deleteJiraIssueProperty(chain.workItem.key, CHAIN_PROPERTY_KEY)
-          : Promise.resolve()
-      )
-    );
-  }
+  await clearAllAuditPulseIssueProperties(existing?.chains || []);
   await kvs.delete(STATE_KEY);
   return buildGraphFromState(null);
 }

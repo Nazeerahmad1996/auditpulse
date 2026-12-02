@@ -25,10 +25,12 @@ function App() {
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [theme, setTheme] = useState(() => {
     try {
+      const qs = new URLSearchParams(window.location.search).get('theme');
+      if (qs === 'dark' || qs === 'light') return qs;
       const saved = window.localStorage.getItem('auditpulse:theme');
-      return saved === 'light' ? 'light' : 'dark';
+      return saved === 'dark' ? 'dark' : 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   });
   const contextMenuRef = useRef(null);
@@ -150,6 +152,9 @@ function App() {
     try {
       const res = await callBackend('resolveDrift', { chainId, rationale });
       setGraph(res.graph);
+      if (filterMode === 'drift' && res.graph?.summary?.driftCount === 0) {
+        setFilterMode('all');
+      }
       if (res.jiraCommentWarning) {
         setWarnings([res.jiraCommentWarning]);
       }
@@ -168,6 +173,9 @@ function App() {
     try {
       const res = await callBackend('simulateDrift', { chainId });
       setGraph(res.graph);
+      if (filterMode === 'verified' && res.graph?.summary?.verifiedCount === 0) {
+        setFilterMode('all');
+      }
     } catch (err) {
       setError(err?.message || 'Failed to simulate drift.');
     } finally {
@@ -565,7 +573,9 @@ function App() {
       {loading ? (
         <div className="empty-state">
           <div className="empty-card">
-            <BrandLogo size={28} />
+            <span className="empty-logo-wrap">
+              <BrandLogo size={26} />
+            </span>
             <div className="empty-title">Loading compliance graph...</div>
           </div>
         </div>

@@ -63,7 +63,7 @@ export function buildBranchingGraph(chains = []) {
         row: rowIndex,
         type: 'control',
         code: chain.control.id,
-        sourceTag: chain.control.framework || 'CMMC 2.0 L2',
+        sourceTag: 'CMMC L2',
         title: chain.control.title,
         description: chain.control.requirement,
         subtitle: chain.control.family,
@@ -177,24 +177,22 @@ export function buildBranchingGraph(chains = []) {
 
   const controlNodes = Array.from(controlMap.values()).map((node) => {
     const minRow = Math.min(...node.rows);
-    const maxRow = Math.max(...node.rows);
     const count = node.policyCodes.size;
     const { rows, policyCodes, ...rest } = node;
     return {
       ...rest,
-      row: (minRow + maxRow) / 2,
+      row: minRow,
       footerRight: `${count} ${count === 1 ? 'policy' : 'policies'} linked`
     };
   });
 
   const policyNodes = Array.from(policyMap.values()).map((node) => {
     const minRow = Math.min(...node.rows);
-    const maxRow = Math.max(...node.rows);
     const count = node.workItemKeys.size;
     const { rows, workItemKeys, ...rest } = node;
     return {
       ...rest,
-      row: (minRow + maxRow) / 2,
+      row: minRow,
       footerRight: `${count} ${count === 1 ? 'work item' : 'work items'}`
     };
   });

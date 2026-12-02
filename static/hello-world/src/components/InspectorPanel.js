@@ -518,12 +518,12 @@ export function InspectorPanel({
                 placeholder="e.g. Security lead sign-off in PR #142"
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}
-                disabled={busyAction === 'resolve'}
+                disabled={Boolean(busyAction)}
               />
               <button
                 type="submit"
                 className="btn btn-primary btn-full"
-                disabled={busyAction === 'resolve'}
+                disabled={Boolean(busyAction)}
               >
                 {busyAction === 'resolve' ? 'Recording approval...' : 'Resolve drift'}
               </button>
@@ -545,7 +545,7 @@ export function InspectorPanel({
             <button
               type="button"
               className="btn btn-ghost btn-full"
-              disabled={busyAction === 'simulate'}
+              disabled={Boolean(busyAction)}
               onClick={() => onSimulateDrift(selectedChain.chainId)}
             >
               {busyAction === 'simulate' ? 'Updating...' : 'Revoke approval'}

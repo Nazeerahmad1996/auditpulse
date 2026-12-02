@@ -18,7 +18,10 @@ export function AuditPacketModal({ packet, chains, onClose }) {
   const copyTimerRef = useRef(null);
 
   useEffect(() => {
-    if (!packet) return undefined;
+    if (!packet) {
+      setCopyState('idle');
+      return undefined;
+    }
 
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
@@ -32,6 +35,7 @@ export function AuditPacketModal({ packet, chains, onClose }) {
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
       }
+      setCopyState('idle');
     };
   }, [packet, onClose]);
 
