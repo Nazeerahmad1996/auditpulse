@@ -3,6 +3,7 @@ import {
   exportAuditPacketCsv,
   getBootstrapContext,
   getGraphState,
+  getIssueCompliance,
   resetDemoState,
   resolveDrift,
   seedDemoScenario,
@@ -17,6 +18,10 @@ resolver.define('getBootstrapContext', async ({ context }) => {
 
 resolver.define('getGraphState', async ({ context }) => {
   return getGraphState(context || {});
+});
+
+resolver.define('getIssueCompliance', async ({ payload, context }) => {
+  return getIssueCompliance(payload || {}, context || {});
 });
 
 resolver.define('seedDemoScenario', async ({ payload, context }) => {

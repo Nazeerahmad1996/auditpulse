@@ -4,7 +4,7 @@
 
 ## Project Overview
 
-**AuditPulse** is a serverless Atlassian Forge app (`jira:globalPage` Custom UI) for **Codegeist 2026** (*Apps for Specialized Industries*). It traces live compliance chains across **Control → Confluence Policy → Jira Work Item → Approval Evidence** in a zero-library Swiss-minimalist SVG Evidence Graph, paired with a Rovo Compliance Agent, Teamwork Graph integration, and `rovo:mcp` tools for coding IDEs.
+**AuditPulse** is a serverless Atlassian Forge app (`jira:globalPage` + `jira:issuePanel` Custom UI) for **Codegeist 2026** (*Apps for Specialized Industries*). It traces live compliance chains across **Control → Confluence Policy → Jira Work Item → Approval Evidence** in a zero-library Swiss-minimalist SVG Evidence Graph, paired with an in-ticket Jira issue panel, a Rovo Compliance Agent, Teamwork Graph integration, and `rovo:mcp` tools for coding IDEs.
 
 ---
 
@@ -64,3 +64,28 @@
 * **Arrowhead SVG Edges & Floating Zoom/Legend Bar:** Directional SVG `<marker>` arrowheads, crisp architectural double-ring selected outline, and bottom floating zoom controls (`−`, `100%`, `+`, `Fit view` with zoom-compensated pointer drag) + compact legend.
 * **Upgraded Inspector & Safe Context Popover (`InspectorPanel.js`, `App.js`):** Breadcrumb header with `Jira ↗`/`Confluence ↗` + `×` close button, full-width `DRIFT DETECTED` / `COMPLIANT` status banner with relative timestamps, clickable **Compliance chain trail** pills, 1-click copy chips on Control ID, Policy Code, and Work Item key, Jira status chip, quoted CMMC requirement card, and plainspoken **Approval gate** action card. Context pill opens a 2-step reset confirmation popover.
 * **Security, Hydration & Craft Hardening:** Removed `403` `asApp()` fallback bypass, re-hydrated Teamwork Graph & live Jira state after `resolveDrift`/`simulateDrift`, tightened `resolveDriftByTarget` strict `issueKey` matching, fixed KVS read-modify-write race, assigned seeded Jira issues with `400` fallback, aligned MCP preview schema to kebab-case `manifest.yml`/`SKILL.md` contracts, synced Audit Packet modal rows with `packet.chains`, removed stale backend DAG builder, and replaced scaffold `README.md` and dev-jargon copy with plain human prose.
+
+---
+
+## Slice 8 — In-Ticket Jira Issue Panel (`jira:issuePanel`)
+**Status:** Complete & Dual-Reviewed (2026-12-05)
+
+* **`manifest.yml` & `static/hello-world/public/panel-icon.svg`:** Added `jira:issuePanel` (`auditpulse-issue-panel`) sharing the `main` Custom UI bundle, omitting `viewportSize` for Forge auto-resizing, and bundling a transparent high-contrast shield SVG icon (`resource:main;panel-icon.svg`).
+* **Backend (`src/engine/complianceEngine.js`, `src/index.js`):** Added `getIssueCompliance` resolver that validates the Jira issue key, hydrates only matched chain(s), propagates Forge auth errors, and derives `/jira/apps/<appId>/<envId>` via `@forge/api`'s `getAppContext()`.
+* **Frontend (`IssuePanelView.js`, `App.js`, `apiClient.js`, `styles.css`):** Context-gated root routing prevents `GlobalGraphApp` from mounting in panel mode, enables native Atlassian Design Tokens (`view.theme.enable()`), supports inline `Record approval` / `Revoke`, debounced + follow-up `JIRA_ISSUE_CHANGED` refresh plus a manual `Refresh` action, and `View graph ↗` navigation via `@forge/bridge` `router.navigate`.
+
+---
+
+## Slice 9 — Deterministic SHA-256 Audit Packet Checksum
+**Status:** Complete & Dual-Reviewed (2026-12-05)
+
+* **`src/engine/compliancePure.mjs`:** Extracted pure, zero-Forge-dependency helpers for deterministic chain sorting, OWASP CSV formula-injection neutralization (covering leading `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, and Unicode whitespace), fail-closed compliance status export, UTF-8 LF-only SHA-256 hashing (`node:crypto`), Mermaid sanitization, and substantive Jira changelog filtering.
+* **`AuditPacketModal.js` & `styles.css`:** Added a quiet `SHA-256` verification bar with `Copy` (using `navigator.clipboard` + iframe `<textarea>` fallback) that matches `shasum -a 256` / `Get-FileHash -Algorithm SHA256` on the downloaded CSV bit-for-bit.
+
+---
+
+## Slice 10 — Zero-Dependency Node Unit Test Suite
+**Status:** Complete & Dual-Reviewed (2026-12-05)
+
+* **`package.json` (`npm test`):** Added `"test": "node --test \"tests/*.test.mjs\""` with zero added dependencies.
+* **`tests/compliancePure.test.mjs` & `tests/graphLayout.test.mjs`:** 11 tests across 5 suites covering OWASP CSV formula injection + RFC 4180 quoting interaction, SHA-256 determinism & 1-byte tamper detection, fail-closed status handling, Mermaid sanitization/deduplication, malformed Jira changelog filtering, and branching DAG deduplication & sticky-drift invariants.

@@ -27,10 +27,18 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--bg-canvas);
+  background-color: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+html.is-issue-panel,
+body.is-issue-panel,
+html.is-issue-panel #root {
+  height: auto;
+  min-height: 0;
+  background-color: transparent;
 }
 
 .mono {
@@ -1723,6 +1731,53 @@ body,
   border-radius: 6px;
 }
 
+.modal-hash-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.modal-hash-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.modal-hash-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.modal-hash-copy {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  min-width: 60px;
+  text-align: right;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.modal-hash-copy:hover {
+  text-decoration: underline;
+}
+
 .modal-table-wrap {
   max-height: 300px;
   overflow: auto;
@@ -2038,6 +2093,298 @@ button:focus-visible,
 
 ::-webkit-scrollbar-thumb:hover {
   background: #343a46;
+}
+
+/* ── Jira Issue Panel (Native Atlassian Design Tokens) ─────────── */
+.issue-panel {
+  padding: 2px 0 4px;
+  color: var(--ds-text, #172b4d);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.issue-panel-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.issue-panel-chain.has-divider {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ds-border, rgba(9, 30, 66, 0.14));
+}
+
+.issue-panel-head-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.issue-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.issue-panel-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.issue-panel-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.issue-panel-sep {
+  color: var(--ds-text-subtlest, #626f86);
+  font-size: 12px;
+}
+
+.issue-panel-subtle-action {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ds-text-subtle, #44546f);
+  cursor: pointer;
+}
+
+.issue-panel-subtle-action:hover:not(:disabled) {
+  color: var(--ds-text, #172b4d);
+  text-decoration: underline;
+}
+
+.issue-panel-subtle-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.issue-panel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.issue-panel-badge.is-drift {
+  background-color: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.issue-panel-badge.is-verified {
+  background-color: var(--ds-background-success, #dcfff1);
+  color: var(--ds-text-success, #216e4e);
+}
+
+.issue-panel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.issue-panel-control {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text, #172b4d);
+}
+
+.issue-panel-control-title {
+  font-size: 12.5px;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.issue-panel-meta {
+  border-top: 1px solid var(--ds-border, rgba(9, 30, 66, 0.12));
+  border-bottom: 1px solid var(--ds-border, rgba(9, 30, 66, 0.12));
+}
+
+.issue-panel-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--ds-border, rgba(9, 30, 66, 0.08));
+  font-size: 12.5px;
+}
+
+.issue-panel-row:last-child {
+  border-bottom: none;
+}
+
+.issue-panel-label {
+  color: var(--ds-text-subtle, #44546f);
+  flex-shrink: 0;
+}
+
+.issue-panel-value {
+  color: var(--ds-text, #172b4d);
+  text-align: right;
+  min-width: 0;
+}
+
+.issue-panel-link {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ds-link, #0c66e4);
+  cursor: pointer;
+  text-align: right;
+}
+
+.issue-panel-link:hover {
+  text-decoration: underline;
+}
+
+.issue-panel-drift-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: var(--ds-surface-sunken, rgba(9, 30, 66, 0.03));
+  border: 1px solid var(--ds-border-danger, rgba(201, 55, 44, 0.35));
+}
+
+.issue-panel-reason {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ds-text, #172b4d);
+}
+
+.issue-panel-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.issue-panel-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid var(--ds-border-input, #8590a2);
+  background-color: var(--ds-background-input, #ffffff);
+  color: var(--ds-text, #172b4d);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+}
+
+.issue-panel-input:focus {
+  outline: 2px solid var(--ds-border-focused, #388bff);
+  outline-offset: -1px;
+}
+
+.issue-panel-btn {
+  appearance: none;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.issue-panel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.issue-panel-btn-primary {
+  background-color: var(--ds-background-brand-bold, #0c66e4);
+  color: var(--ds-text-inverse, #ffffff);
+}
+
+.issue-panel-btn-primary:hover:not(:disabled) {
+  background-color: var(--ds-background-brand-bold-hovered, #0055cc);
+}
+
+.issue-panel-revoke {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ds-text-subtle, #44546f);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.issue-panel-revoke:hover:not(:disabled) {
+  color: var(--ds-text-danger, #ae2e24);
+  text-decoration: underline;
+}
+
+.issue-panel-revoke:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.issue-panel-verified-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.issue-panel-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.issue-panel-muted {
+  font-size: 12.5px;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.issue-panel-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.issue-panel-alert.is-error {
+  background-color: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.issue-panel-alert.is-warn {
+  background-color: var(--ds-background-warning, #fff7d6);
+  color: var(--ds-text-warning, #a54800);
 }
 
 @media (prefers-reduced-motion: reduce) {

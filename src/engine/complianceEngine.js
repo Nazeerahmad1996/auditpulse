@@ -1,5 +1,13 @@
+import { getAppContext as getForgeAppContext } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { CMMC_DEMO_TEMPLATES } from '../data/cmmcCatalog';
+import {
+  buildAuditPacketCsv,
+  buildMermaidGraph,
+  computeSha256Hex,
+  extractSubstantiveChangedFields,
+  sortChainsDeterministically
+} from './compliancePure.mjs';
 import {
   addJiraComment,
   addJiraRemoteLink,
@@ -20,7 +28,6 @@ import { enrichChainsWithTeamworkGraph } from '../services/teamworkGraphClient';
 
 const STATE_KEY = 'auditpulse:state:v1';
 const CHAIN_PROPERTY_KEY = 'auditpulse_chain';
-const SUBSTANTIVE_FIELDS = new Set(['status', 'description', 'summary', 'labels']);
 const POST_SEED_GRACE_MS = 5000;
 
 function getChainStateTimestamp(chain) {
@@ -366,6 +373,120 @@ export async function getGraphState(context = {}, cachedUser = null, options = {
   );
 }
 
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]+-\d+$/;
+
+function resolveGlobalPagePath(context = {}) {
+  try {
+    const runtimeCtx = getForgeAppContext();
+    const appAri = String(runtimeCtx?.appAri || '');
+    const envAri = String(runtimeCtx?.environmentAri || '');
+    const appId = appAri.split('/').pop();
+    const envId = envAri.split('/').pop();
+    if (appId && envId) {
+      return `/jira/apps/${appId}/${envId}`;
+    }
+  } catch {
+    // Fall back to invocation context if runtime context is unavailable
+  }
+  const localId = String(context?.localId || '');
+  const match = localId.match(/extension\/([^/]+)\/([^/]+)/);
+  const appId = match?.[1] || null;
+  const envId = context?.environmentId || match?.[2] || null;
+  return appId && envId ? `/jira/apps/${appId}/${envId}` : null;
+}
+
+export async function getIssueCompliance({ issueKey } = {}, context = {}) {
+  const globalPagePath = resolveGlobalPagePath(context);
+  const rawKey = context?.extension?.issue?.key || issueKey || '';
+  const targetKey = String(rawKey).trim().toUpperCase();
+
+  if (!targetKey || !ISSUE_KEY_PATTERN.test(targetKey)) {
+    return {
+      seeded: false,
+      tracked: false,
+      issueKey: null,
+      projectKey: null,
+      globalPagePath,
+      summary: null,
+      chains: []
+    };
+  }
+
+  const state = await loadPersistedState();
+  if (!state || !Array.isArray(state.chains) || state.chains.length === 0) {
+    return {
+      seeded: false,
+      tracked: false,
+      issueKey: targetKey,
+      projectKey: null,
+      globalPagePath,
+      summary: null,
+      chains: []
+    };
+  }
+
+  const summary = buildGraphFromState(state).summary;
+  const matched = state.chains.filter(
+    (c) => String(c.workItem?.key || '').toUpperCase() === targetKey
+  );
+
+  if (matched.length === 0) {
+    return {
+      seeded: true,
+      tracked: false,
+      issueKey: targetKey,
+      projectKey: state.projectKey || null,
+      globalPagePath,
+      summary,
+      chains: []
+    };
+  }
+
+  let liveIssue = null;
+  try {
+    liveIssue = await getJiraIssue(targetKey);
+  } catch (err) {
+    if (isForgeAuthError(err)) {
+      throw err;
+    }
+    console.error(`[AuditPulse] getIssueCompliance hydration failed for ${targetKey}:`, err?.message || err);
+  }
+
+  const hydratedChains = matched.map((chain) => {
+    if (!liveIssue) {
+      return {
+        ...chain,
+        workItem: {
+          ...chain.workItem,
+          status: chain.workItem.status || 'Unavailable',
+          hydrationError: true
+        }
+      };
+    }
+    return {
+      ...chain,
+      workItem: {
+        ...chain.workItem,
+        summary: liveIssue.summary,
+        status: liveIssue.status,
+        assignee: liveIssue.assignee,
+        updated: liveIssue.updated,
+        hydrationError: false
+      }
+    };
+  });
+
+  return {
+    seeded: true,
+    tracked: true,
+    issueKey: targetKey,
+    projectKey: state.projectKey || null,
+    globalPagePath,
+    summary,
+    chains: hydratedChains
+  };
+}
+
 export async function seedDemoScenario({ projectKey, spaceId, force = false } = {}, context = {}) {
   const existing = await kvs.get(STATE_KEY);
   if (existing && Array.isArray(existing.chains) && existing.chains.length > 0 && !force) {
@@ -700,10 +821,7 @@ export async function handleIssueUpdatedTrigger(event) {
     return { handled: false, reason: 'missing-issue-key' };
   }
 
-  const changelogItems = Array.isArray(event?.changelog?.items) ? event.changelog.items : [];
-  const changedFields = changelogItems
-    .map((item) => String(item?.field || '').toLowerCase())
-    .filter((field) => SUBSTANTIVE_FIELDS.has(field));
+  const changedFields = extractSubstantiveChangedFields(event?.changelog?.items);
 
   if (changedFields.length === 0) {
     return { handled: false, reason: 'no-substantive-field-change' };
@@ -787,43 +905,7 @@ function buildChainSummaryRecord(chain) {
   };
 }
 
-function toMermaidId(prefix, raw) {
-  return `${prefix}_${String(raw || 'node').replace(/[^A-Za-z0-9_]/g, '_')}`;
-}
 
-function toMermaidLabel(text) {
-  return String(text || '')
-    .replace(/\r?\n/g, ' ')
-    .replace(/"/g, '#quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\|/g, '/')
-    .trim();
-}
-
-function buildMermaidGraph(chains) {
-  const lines = ['flowchart LR'];
-  const seenEdges = new Set();
-  chains.forEach((chain) => {
-    const tag = chain.status === 'drift' ? 'DRIFT' : 'VERIFIED';
-    const cId = toMermaidId('C', chain.control.id);
-    const pId = toMermaidId('P', chain.policy.code);
-    const wId = toMermaidId('W', chain.workItem.key);
-    const eId = toMermaidId('E', chain.chainId);
-    const segments = [
-      `${cId}["${toMermaidLabel(chain.control.id)}"] --> ${pId}["${toMermaidLabel(chain.policy.code)}"]`,
-      `${pId}["${toMermaidLabel(chain.policy.code)}"] --> ${wId}["${toMermaidLabel(chain.workItem.key)}"]`,
-      `${wId}["${toMermaidLabel(chain.workItem.key)}"] --> ${eId}["${toMermaidLabel(`${tag}: ${chain.evidence.gate}`)}"]`
-    ];
-    segments.forEach((seg) => {
-      if (!seenEdges.has(seg)) {
-        seenEdges.add(seg);
-        lines.push(`  ${seg}`);
-      }
-    });
-  });
-  return lines.join('\n');
-}
 
 export async function checkComplianceDrift({ issueKey } = {}, context = {}, options = {}) {
   const graph = await getGraphState(context, null, options);
@@ -978,63 +1060,19 @@ export async function resetDemoState() {
   return buildGraphFromState(null);
 }
 
-function escapeCsvCell(value) {
-  let str = value == null ? '' : String(value);
-  if (/^[\t\r ]*[=+\-@]/.test(str)) {
-    str = `'${str}`;
-  }
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export async function exportAuditPacketCsv(context = {}) {
   const graph = await getGraphState(context);
-  const headers = [
-    'Control ID',
-    'Control Title',
-    'Framework',
-    'Policy Code',
-    'Policy Title',
-    'Policy URL',
-    'Jira Key',
-    'Jira Summary',
-    'Jira Status',
-    'Compliance Status',
-    'Required Gate',
-    'Approver',
-    'Verified At (UTC)',
-    'Drift Reason'
-  ];
-
-  const rows = graph.chains.map((chain) => [
-    chain.control.id,
-    chain.control.title,
-    chain.control.framework,
-    chain.policy.code,
-    chain.policy.title,
-    chain.policy.url || '',
-    chain.workItem.key,
-    chain.workItem.summary,
-    chain.workItem.status || '',
-    chain.status === 'drift' ? 'DRIFT' : 'VERIFIED',
-    chain.evidence.gate,
-    chain.evidence.approver || '',
-    chain.evidence.verifiedAt || '',
-    chain.driftReason || ''
-  ]);
-
-  const csvLines = [
-    headers.map(escapeCsvCell).join(','),
-    ...rows.map((row) => row.map(escapeCsvCell).join(','))
-  ];
+  const sortedChains = sortChainsDeterministically(graph.chains);
+  const csv = buildAuditPacketCsv(sortedChains);
+  const sha256 = computeSha256Hex(csv);
+  const generatedAt = new Date().toISOString();
 
   return {
-    filename: `auditpulse-cmmc-packet-${new Date().toISOString().slice(0, 10)}.csv`,
-    generatedAt: new Date().toISOString(),
+    filename: `auditpulse-cmmc-packet-${generatedAt.slice(0, 10)}.csv`,
+    generatedAt,
+    sha256,
     summary: graph.summary,
-    chains: graph.chains,
-    csv: csvLines.join('\n')
+    chains: sortedChains,
+    csv
   };
 }

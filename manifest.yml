@@ -5,6 +5,13 @@ modules:
       resolver:
         function: resolver
       title: AuditPulse
+  jira:issuePanel:
+    - key: auditpulse-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      title: AuditPulse
+      icon: resource:main;panel-icon.svg
   trigger:
     - key: issue-drift-trigger
       function: issue-drift-fn

@@ -281,7 +281,7 @@ function buildLocalGraph(state) {
 
 function escapeCsvCell(value) {
   let str = value == null ? '' : String(value);
-  if (/^[\t\r ]*[=+\-@]/.test(str)) {
+  if (/^\s*[=+\-@]/.test(str) || /^[\t\r\n]/.test(str)) {
     str = `'${str}`;
   }
   if (/[",\n\r]/.test(str)) {
@@ -290,16 +290,131 @@ function escapeCsvCell(value) {
   return str;
 }
 
+function compareStrings(a, b) {
+  const left = String(a || '');
+  const right = String(b || '');
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+async function computeBrowserSha256Hex(text) {
+  try {
+    if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
+    const bytes = new TextEncoder().encode(text);
+    const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
+}
+
 export function isLocalPreview() {
   return IS_LOCAL_PREVIEW;
 }
 
-export async function openExternalUrl(url) {
-  if (!url) return;
+function buildGlobalPagePath(ctx) {
+  const localId = String(ctx?.localId || '');
+  const match = localId.match(/extension\/([^/]+)\/([^/]+)/);
+  const appId = match?.[1] || null;
+  const envId = ctx?.environmentId || match?.[2] || null;
+  if (!appId || !envId) return null;
+  return `/jira/apps/${appId}/${envId}`;
+}
+
+export async function getAppContext() {
   if (IS_LOCAL_PREVIEW) {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      window.open(url, '_blank', 'noopener,noreferrer');
+    try {
+      const panelKey = new URLSearchParams(window.location.search).get('panel');
+      if (panelKey && panelKey.trim()) {
+        return {
+          mode: 'issuePanel',
+          issueKey: panelKey.trim().toUpperCase(),
+          moduleKey: 'auditpulse-issue-panel',
+          globalPagePath: null
+        };
+      }
+    } catch {
+      // Ignore URL parsing errors
     }
+    return {
+      mode: 'globalPage',
+      issueKey: null,
+      moduleKey: 'auditpulse-hello-world-page',
+      globalPagePath: null
+    };
+  }
+
+  try {
+    const { view } = await loadForgeBridge();
+    const ctx = await view.getContext();
+    const isIssuePanel =
+      ctx?.moduleKey === 'auditpulse-issue-panel' ||
+      ctx?.extension?.type === 'jira:issuePanel';
+
+    if (isIssuePanel && view?.theme?.enable) {
+      await view.theme.enable().catch(() => {});
+    }
+
+    return {
+      mode: isIssuePanel ? 'issuePanel' : 'globalPage',
+      issueKey: ctx?.extension?.issue?.key || null,
+      moduleKey: ctx?.moduleKey || null,
+      globalPagePath: buildGlobalPagePath(ctx)
+    };
+  } catch {
+    return {
+      mode: 'error',
+      issueKey: null,
+      moduleKey: null,
+      globalPagePath: null
+    };
+  }
+}
+
+export async function navigateToGlobalPage(globalPagePath) {
+  if (IS_LOCAL_PREVIEW) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('panel');
+      window.location.assign(url.toString());
+    } catch {
+      // Ignore navigation errors in local preview
+    }
+    return;
+  }
+  if (!globalPagePath || !String(globalPagePath).startsWith('/jira/apps/')) return;
+  try {
+    const { router } = await loadForgeBridge();
+    await router.navigate(globalPagePath);
+  } catch {
+    // Ignore cancelled or blocked navigation
+  }
+}
+
+export async function subscribeIssueChanged(handler) {
+  if (IS_LOCAL_PREVIEW || typeof handler !== 'function') {
+    return () => {};
+  }
+  try {
+    const { events } = await loadForgeBridge();
+    const subscription = await events.on('JIRA_ISSUE_CHANGED', handler);
+    return () => {
+      if (subscription && typeof subscription.unsubscribe === 'function') {
+        subscription.unsubscribe();
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export async function openExternalUrl(url) {
+  if (!url || !/^https?:\/\//i.test(String(url))) return;
+  if (IS_LOCAL_PREVIEW) {
+    window.open(url, '_blank', 'noopener,noreferrer');
     return;
   }
   try {
@@ -334,6 +449,35 @@ export async function callBackend(fnName, payload = {}) {
 
   if (fnName === 'getGraphState') {
     return buildLocalGraph(localState);
+  }
+
+  if (fnName === 'getIssueCompliance') {
+    if (!localState) {
+      localState = buildLocalSeedState();
+    }
+    const targetKey = String(payload?.issueKey || '').trim().toUpperCase();
+    const graph = buildLocalGraph(localState);
+    if (!graph.seeded) {
+      return {
+        seeded: false,
+        tracked: false,
+        issueKey: targetKey || null,
+        projectKey: null,
+        summary: null,
+        chains: []
+      };
+    }
+    const matched = graph.chains.filter(
+      (c) => String(c.workItem?.key || '').toUpperCase() === targetKey
+    );
+    return {
+      seeded: true,
+      tracked: matched.length > 0,
+      issueKey: targetKey || null,
+      projectKey: localState.projectKey || null,
+      summary: graph.summary,
+      chains: matched
+    };
   }
 
   if (fnName === 'seedDemoScenario') {
@@ -393,6 +537,13 @@ export async function callBackend(fnName, payload = {}) {
 
   if (fnName === 'exportAuditPacketCsv') {
     const graph = buildLocalGraph(localState);
+    const sortedChains = [...graph.chains].sort(
+      (a, b) =>
+        compareStrings(a?.control?.id, b?.control?.id) ||
+        compareStrings(a?.policy?.code, b?.policy?.code) ||
+        compareStrings(a?.workItem?.key, b?.workItem?.key) ||
+        compareStrings(a?.chainId, b?.chainId)
+    );
     const headers = [
       'Control ID',
       'Control Title',
@@ -409,7 +560,7 @@ export async function callBackend(fnName, payload = {}) {
       'Verified At (UTC)',
       'Drift Reason'
     ];
-    const rows = graph.chains.map((chain) => [
+    const rows = sortedChains.map((chain) => [
       chain.control.id,
       chain.control.title,
       chain.control.framework,
@@ -419,21 +570,25 @@ export async function callBackend(fnName, payload = {}) {
       chain.workItem.key,
       chain.workItem.summary,
       chain.workItem.status || '',
-      chain.status === 'drift' ? 'DRIFT' : 'VERIFIED',
+      chain.status === 'verified' ? 'VERIFIED' : 'DRIFT',
       chain.evidence.gate,
       chain.evidence.approver || '',
       chain.evidence.verifiedAt || '',
       chain.driftReason || ''
     ]);
+    const csv = [
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((r) => r.map(escapeCsvCell).join(','))
+    ].join('\n');
+    const generatedAt = new Date().toISOString();
+    const sha256 = await computeBrowserSha256Hex(csv);
     return {
-      filename: `auditpulse-cmmc-packet-${new Date().toISOString().slice(0, 10)}.csv`,
-      generatedAt: new Date().toISOString(),
+      filename: `auditpulse-cmmc-packet-${generatedAt.slice(0, 10)}.csv`,
+      generatedAt,
+      sha256,
       summary: graph.summary,
-      chains: graph.chains,
-      csv: [
-        headers.map(escapeCsvCell).join(','),
-        ...rows.map((r) => r.map(escapeCsvCell).join(','))
-      ].join('\n')
+      chains: sortedChains,
+      csv
     };
   }
 

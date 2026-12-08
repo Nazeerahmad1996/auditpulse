@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { callBackend, isLocalPreview } from './apiClient';
+import { callBackend, getAppContext, isLocalPreview } from './apiClient';
 import { AuditPacketModal } from './components/AuditPacketModal';
 import { BrandLogo } from './components/BrandLogo';
 import { EvidenceGraph } from './components/EvidenceGraph';
 import { InspectorPanel } from './components/InspectorPanel';
+import { IssuePanelView } from './components/IssuePanelView';
 import { buildBranchingGraph } from './graphLayout';
 import './styles.css';
 
-function App() {
+function GlobalGraphApp() {
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
@@ -680,6 +681,79 @@ function App() {
       />
     </div>
   );
+}
+
+function App() {
+  const [appContext, setAppContext] = useState(null);
+  const mountedRef = useRef(true);
+  const contextReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadContext = useCallback(() => {
+    const reqId = ++contextReqRef.current;
+    getAppContext()
+      .catch(() => ({ mode: 'error' }))
+      .then((ctx) => {
+        if (mountedRef.current && reqId === contextReqRef.current) {
+          setAppContext(ctx);
+        }
+      });
+  }, []);
+
+  useEffect(() => {
+    loadContext();
+  }, [loadContext]);
+
+  useEffect(() => {
+    const isPanel = appContext?.mode === 'issuePanel' || appContext?.mode === 'error';
+    document.documentElement.classList.toggle('is-issue-panel', isPanel);
+    document.body.classList.toggle('is-issue-panel', isPanel);
+    return () => {
+      document.documentElement.classList.remove('is-issue-panel');
+      document.body.classList.remove('is-issue-panel');
+    };
+  }, [appContext?.mode]);
+
+  if (!appContext) {
+    return null;
+  }
+
+  if (appContext.mode === 'error') {
+    return (
+      <div className="issue-panel">
+        <div className="issue-panel-alert is-error" role="alert">
+          <span>Unable to load Jira issue.</span>
+          <button
+            type="button"
+            className="issue-panel-link"
+            onClick={() => {
+              setAppContext(null);
+              loadContext();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (appContext.mode === 'issuePanel') {
+    return (
+      <IssuePanelView
+        issueKey={appContext.issueKey}
+        globalPagePath={appContext.globalPagePath}
+      />
+    );
+  }
+
+  return <GlobalGraphApp />;
 }
 
 export default App;

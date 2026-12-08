@@ -8,18 +8,44 @@ function copyWithFallback(text) {
   textarea.style.opacity = '0';
   document.body.appendChild(textarea);
   textarea.select();
+  textarea.setSelectionRange(0, text.length);
   const ok = document.execCommand('copy');
   document.body.removeChild(textarea);
   return ok;
 }
 
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return copyWithFallback(text);
+  } catch {
+    return copyWithFallback(text);
+  }
+}
+
 export function AuditPacketModal({ packet, chains, onClose }) {
   const [copyState, setCopyState] = useState('idle');
+  const [hashCopyState, setHashCopyState] = useState('idle');
+  const mountedRef = useRef(true);
   const copyTimerRef = useRef(null);
+  const hashCopyTimerRef = useRef(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (hashCopyTimerRef.current) clearTimeout(hashCopyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!packet) {
       setCopyState('idle');
+      setHashCopyState('idle');
       return undefined;
     }
 
@@ -32,34 +58,34 @@ export function AuditPacketModal({ packet, chains, onClose }) {
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (hashCopyTimerRef.current) clearTimeout(hashCopyTimerRef.current);
       setCopyState('idle');
+      setHashCopyState('idle');
     };
   }, [packet, onClose]);
 
   if (!packet) return null;
 
   async function handleCopyCsv() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-    }
-
-    let success = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(packet.csv);
-        success = true;
-      } else {
-        success = copyWithFallback(packet.csv);
-      }
-    } catch {
-      success = copyWithFallback(packet.csv);
-    }
-
+    const success = await copyText(packet.csv);
+    if (!mountedRef.current) return;
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     setCopyState(success ? 'copied' : 'failed');
-    copyTimerRef.current = setTimeout(() => setCopyState('idle'), 1800);
+    copyTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setCopyState('idle');
+    }, 1800);
+  }
+
+  async function handleCopyHash() {
+    if (!packet.sha256) return;
+    const success = await copyText(packet.sha256);
+    if (!mountedRef.current) return;
+    if (hashCopyTimerRef.current) clearTimeout(hashCopyTimerRef.current);
+    setHashCopyState(success ? 'copied' : 'failed');
+    hashCopyTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setHashCopyState('idle');
+    }, 1800);
   }
 
   function handleDownloadCsv() {
@@ -118,6 +144,26 @@ export function AuditPacketModal({ packet, chains, onClose }) {
           </span>
           <span className="mono">{packet.filename}</span>
         </div>
+
+        {packet.sha256 && (
+          <div className="modal-hash-bar">
+            <span className="modal-hash-label mono">SHA-256</span>
+            <code className="modal-hash-value mono" title={packet.sha256}>
+              {packet.sha256}
+            </code>
+            <button
+              type="button"
+              className="modal-hash-copy"
+              onClick={handleCopyHash}
+            >
+              {hashCopyState === 'copied'
+                ? 'Copied'
+                : hashCopyState === 'failed'
+                ? 'Failed'
+                : 'Copy'}
+            </button>
+          </div>
+        )}
 
         <div className="modal-table-wrap">
           <table className="packet-table">
